@@ -624,6 +624,7 @@
     <div class="search-bar" style="cursor:pointer;" onclick="switchScreen('search')">
       <i class="fas fa-search" style="color:#B7935F;font-size:12px;"></i>
       <span style="font-size:11px;color:#B7935F;font-weight:600;">بتدور على منتج معين؟</span>
+      <button type="button" class="voice-btn" aria-label="بحث بالصوت" onclick="event.stopPropagation();startVoiceSearch()" style="display:none;margin-inline-start:auto;background:#7a1f2b;color:#fff;border:0;border-radius:50%;width:30px;height:30px;flex:0 0 30px;align-items:center;justify-content:center;font-size:13px;"><i class="fas fa-microphone"></i></button>
     </div>
 
     <div id="adBannerWrap"></div>
@@ -686,6 +687,7 @@
       <div class="search-bar" style="margin:0;flex:1;">
         <i class="fas fa-search" style="color:#8a7460;font-size:11px;"></i>
         <input type="text" id="searchInput" placeholder="اكتب اسم الصنف أو الشركة..." oninput="renderSearchResults()">
+        <button type="button" class="voice-btn" aria-label="بحث بالصوت" onclick="event.stopPropagation();startVoiceSearch()" style="display:none;margin-inline-start:auto;background:#7a1f2b;color:#fff;border:0;border-radius:50%;width:30px;height:30px;flex:0 0 30px;align-items:center;justify-content:center;font-size:13px;"><i class="fas fa-microphone"></i></button>
       </div>
     </div>
     <div id="searchResultsGrid" class="prod-grid" style="padding-top:6px;padding-bottom:20px;"></div>
@@ -979,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-20-5';
+  var APP_BUILD = '2026-11-27-1';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -1098,6 +1100,44 @@ function startNotifInbox(){
   });
 }
 // (2026-11-20) لو الإشعارات مش بتوصل للعميل (قافلها أو الأبليكشن مش مسجل)، بيظهرله زرار يفعّلها
+// ==================== البحث بالصوت (2026-11-27) ====================
+// جوه أبليكشن أندرويد: الموبايل بيفتح شاشة جوجل للكلام. في المتصفح: Web Speech لو متاح. لو مفيش، الزرار مبيظهرش.
+function voiceSupported(){
+  try { if (window.AlmoallemAndroid && AlmoallemAndroid.hasVoice && AlmoallemAndroid.hasVoice()) return 'android'; } catch (e) {}
+  if (!window.AlmoallemAndroid && (window.SpeechRecognition || window.webkitSpeechRecognition)) return 'web';
+  return '';
+}
+function initVoiceButtons(){ var ok = !!voiceSupported(); document.querySelectorAll('.voice-btn').forEach(function(b){ b.style.display = ok ? 'inline-flex' : 'none'; }); }
+var _voiceBusy = false;
+function startVoiceSearch(){
+  var mode = voiceSupported(); if (!mode) { showToast('البحث بالصوت مش متاح على الموبايل ده'); return; }
+  if (_voiceBusy) return; _voiceBusy = true;
+  var scr = document.getElementById('searchScreen'); if (!scr || !scr.classList.contains('active')) switchScreen('search');
+  document.querySelectorAll('.voice-btn').forEach(function(b){ b.style.background = '#c0392b'; b.innerHTML = '<i class="fas fa-microphone-lines"></i>'; });
+  if (mode === 'android') { try { AlmoallemAndroid.startVoice(); } catch (e) { amVoiceResult(null); } return; }
+  try {
+    var R = window.SpeechRecognition || window.webkitSpeechRecognition, rec = new R();
+    rec.lang = 'ar-EG'; rec.interimResults = false; rec.maxAlternatives = 1;
+    var got = false;
+    rec.onresult = function(ev){ got = true; amVoiceResult(ev.results[0][0].transcript); };
+    rec.onerror = function(ev){ if (!got) { got = true; amVoiceResult(ev && ev.error === 'not-allowed' ? false : ''); } };
+    rec.onend = function(){ if (!got) amVoiceResult(''); };
+    showToast('اتكلم دلوقتي... قول اسم الصنف 🎤');
+    rec.start();
+  } catch (e) { amVoiceResult(null); }
+}
+// الموبايل/المتصفح بيرجّع الكلام هنا
+window.amVoiceResult = function(text){
+  _voiceBusy = false;
+  document.querySelectorAll('.voice-btn').forEach(function(b){ b.style.background = '#7a1f2b'; b.innerHTML = '<i class="fas fa-microphone"></i>'; });
+  if (text === null) { showToast('البحث بالصوت مش متاح على الموبايل ده (محتاج تطبيق Google)'); return; }
+  if (text === false) { showToast('اسمح للأبليكشن يستخدم المايك عشان البحث بالصوت'); return; }
+  text = String(text || '').trim();
+  if (!text) { showToast('ما سمعتش حاجة، جرّب تاني'); return; }
+  var inp = document.getElementById('searchInput'); if (!inp) return;
+  inp.value = text; try { renderSearchResults(); } catch (e) {}
+};
+document.addEventListener('DOMContentLoaded', initVoiceButtons); setTimeout(initVoiceButtons, 1500);
 function renderPushOffBanner(){
   var home = document.getElementById('homeScreen'); if (!home) return;
   var b = document.getElementById('pushOffBanner');
@@ -4037,11 +4077,24 @@ function renderCategoryProducts(){
   grid.innerHTML = list.length ? list.map(function(p){return productCardHtml(p);}).join('') : '<div class="empty-note" style="grid-column:1/-1;">لا توجد أصناف حاليًا</div>';
 }
 
+function searchNorm(t){
+  return String(t || '').toLowerCase().replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })
+    .replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[^0-9a-z\u0621-\u064A ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function renderSearchResults(){
   var q = document.getElementById('searchInput').value.trim();
   var grid = document.getElementById('searchResultsGrid');
   if (!q){ grid.innerHTML = '<div class="empty-note" style="grid-column:1/-1;">اكتب اسم الصنف أو الشركة عشان تبدأ البحث</div>'; return; }
-  var results = inStockOnly(products.filter(function(p){return p.name.includes(q) || (p.brand || '').includes(q);}));
+  // (2026-11-27) بحث أذكى (مهم للبحث بالصوت): بنوحّد الحروف (ة/ه، ى/ي، أ/إ/آ/ا) وبندوّر على كل كلمة لوحدها بأي ترتيب
+  var words = searchNorm(q).split(' ').filter(function(w){ return w.length; });
+  var hay = function(p){ return searchNorm(p.name + ' ' + (p.brand || '') + ' ' + (p.category || '')); };
+  var results = inStockOnly(products.filter(function(p){ var h = hay(p); return words.every(function(w){ return h.indexOf(w) !== -1 || h.indexOf(w.replace(/^ال/, '')) !== -1; }); }));
+  if (!results.length && words.length > 1) {
+    // لو مفيش صنف فيه كل الكلام، بنعرض الأقرب (اللي فيه أكتر كلمات)
+    results = inStockOnly(products.map(function(p){ var h = hay(p), n = 0; words.forEach(function(w){ if (w.length > 1 && (h.indexOf(w) !== -1 || h.indexOf(w.replace(/^ال/, '')) !== -1)) n++; }); return { p: p, n: n }; })
+      .filter(function(x){ return x.n > 0; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 40).map(function(x){ return x.p; }));
+  }
   grid.innerHTML = results.length ? results.map(function(p){return productCardHtml(p);}).join('') : '<div class="empty-note" style="grid-column:1/-1;">مفيش نتائج مطابقة لـ "' + q + '"</div>';
 }
 

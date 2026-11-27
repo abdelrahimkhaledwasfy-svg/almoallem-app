@@ -41,6 +41,17 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     await ci.evaluate(() => { window._pushOff = 0; renderPushOffBanner(); });
     assert(!(await ci.evaluate(() => !!document.getElementById('pushOffBanner'))), 'الزرار ظاهر');
   });
+  await test('البحث بالصوت: الزرار بيظهر جوه الأبليكشن، والكلام بيدوّر صح حتى لو الحروف مختلفة', async () => {
+    const r = await ci.evaluate(() => {
+      window.AlmoallemAndroid = { hasVoice: () => true, startVoice: () => setTimeout(() => amVoiceResult('زيت بيت العزه لتر'), 50) };
+      initVoiceButtons();
+      products = [{ code: 'P1', name: 'زيت بيت العز لتر *12 زجاجة', brand: 'بيت العز', price: 10, showInApp: true }, { code: 'P2', name: 'سكر خشن 1 ك', price: 5, showInApp: true }];
+      window.inStockOnly = a => a;
+      return new Promise(res => { startVoiceSearch(); setTimeout(() => res({ shown: getComputedStyle(document.querySelector('.voice-btn')).display, q: document.getElementById('searchInput').value, hits: document.getElementById('searchResultsGrid').innerText }), 400); });
+    });
+    assert(r.shown !== 'none', 'الزرار مش ظاهر'); assert(r.q === 'زيت بيت العزه لتر', 'الكلام ما اتكتبش: ' + r.q); assert(/بيت العز/.test(r.hits) && !/سكر/.test(r.hits), 'النتايج غلط: ' + r.hits.slice(0, 80));
+    await ci.screenshot({ path: path.join(__dirname, 'voice.png') });
+  });
   await test('أبليكيشن العميل (داخل) بيفتح من غير أخطاء', async () => { assert(!ci.__errs.length, ci.__errs.join(' | ')); });
   const c = await open('customer');
   await test('أبليكيشن العميل بيفتح من غير أخطاء', async () => { assert(!c.__errs.length, c.__errs.join(' | ')); });
