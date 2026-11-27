@@ -19,7 +19,7 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
       else if (mode !== 'customer') { localStorage.setItem('app_rep_mode', '1'); localStorage.setItem('app_current_rep', JSON.stringify({ code: 'R1', name: 'مندوب', type: mode })); }
       window.__subs = [];
       const q = (name) => { const o = { where: () => o, orderBy: () => o, limit: () => o, doc: () => o, collection: (n) => q(n),
-        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => new Promise(() => {}), set: () => Promise.resolve(), update: () => Promise.resolve() }; return o; };
+        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => (name === 'appMeta' && window.__blockLevel) ? Promise.resolve({ exists: true, data: () => ({ level: window.__blockLevel }) }) : new Promise(() => {}), set: () => Promise.resolve(), update: () => Promise.resolve() }; return o; };
       const fsdb = { collection: q, batch: () => ({ set() {}, commit: () => Promise.resolve() }), runTransaction: () => new Promise(() => {}) };
       const f = () => fsdb; f.FieldValue = { serverTimestamp: () => 0, increment: () => 0, arrayUnion: () => 0 };
       window.firebase = { initializeApp() {}, firestore: f, auth: () => ({ onAuthStateChanged(cb) { cb(null); return () => {}; }, currentUser: null, signOut: () => Promise.resolve() }), messaging: () => ({}) };
@@ -51,6 +51,17 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     });
     assert(r.shown !== 'none', 'الزرار مش ظاهر'); assert(r.q === 'زيت بيت العزه لتر', 'الكلام ما اتكتبش: ' + r.q); assert(/بيت العز/.test(r.hits) && !/سكر/.test(r.hits), 'النتايج غلط: ' + r.hits.slice(0, 80));
     await ci.screenshot({ path: path.join(__dirname, 'voice.png') });
+  });
+  await test('عميل ممنوع يطلب: الطلب مبيتبعتش وبتظهر رسالة التواصل مع الشركة', async () => {
+    const r = await ci.evaluate(() => new Promise(res => { window.__blockLevel = 'order'; let sent = false; const orig = window.getCartLineItems; window.getCartLineItems = () => { sent = true; return []; };
+      sendOrderToServer(); setTimeout(() => { window.getCartLineItems = orig; res({ sent, flag: !!window._orderBlocked, toast: (document.querySelector('.toast, #toast, .app-toast') || {}).innerText || document.body.innerText.includes('برجاء التواصل مع الشركة') }); }, 500); }));
+    assert(!r.sent && r.flag, JSON.stringify(r));
+  });
+  await test('عميل محظور حظر كامل: بيتطلّع برا وتظهر شاشة الحظر', async () => {
+    await ci.evaluate(() => { window.__blockLevel = 'full'; applyCustomerBlock(); }); await ci.waitForTimeout(500);
+    const r = await ci.evaluate(() => ({ phone: localStorage.getItem('app_customer_phone'), screen: document.body.innerText.includes('حسابك موقوف حاليًا') }));
+    assert(!r.phone && r.screen, JSON.stringify(r));
+    await ci.evaluate(() => { window.__blockLevel = ''; });
   });
   await test('أبليكيشن العميل (داخل) بيفتح من غير أخطاء', async () => { assert(!ci.__errs.length, ci.__errs.join(' | ')); });
   const c = await open('customer');

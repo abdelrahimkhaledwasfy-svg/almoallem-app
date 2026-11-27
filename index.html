@@ -981,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-27-1';
+  var APP_BUILD = '2026-11-27-2';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -2575,7 +2575,7 @@ function renderRepClientResults(){
     return '<div class="client-card" onclick="openRepClientActions(&#39;' + String(c.code).replace(/'/g,"\\'") + '&#39;)">' +
       '<div class="client-avatar" style="background:' + avatarColor(c.code) + ';">' + avatarInitial(c.name || c.code) + '</div>' +
       '<div class="client-info">' +
-        '<div class="client-name">' + (c.name || c.code) + '</div>' +
+        '<div class="client-name">' + (c.blocked ? '<span style="color:#b71c1c;font-weight:800;">🚫 محظور · </span>' : '') + (c.name || c.code) + '</div>' +
         shopLine +
         addrLine +
         phoneLine +
@@ -2594,6 +2594,9 @@ function openRepClientActions(code){
   repTargetCustomer = cust;
   document.getElementById('repClientActionsName').textContent = cust.name || cust.code;
   document.getElementById('repClientActionsShop').textContent = [cust.shopName, cust.address].filter(Boolean).join(' · ');
+  var bEl = document.getElementById('repClientBlockedNote');
+  if (!bEl) { bEl = document.createElement('div'); bEl.id = 'repClientBlockedNote'; bEl.style.cssText = 'margin:8px 0;padding:8px 12px;border-radius:10px;background:#fdecea;color:#b71c1c;font-weight:800;font-size:13px;text-align:center;'; var sh = document.getElementById('repClientActionsShop'); sh.parentNode.insertBefore(bEl, sh.nextSibling); }
+  bEl.textContent = '🚫 العميل ده محظور — مينفعش يتعمله طلب'; bEl.style.display = cust.blocked ? 'block' : 'none';
   document.getElementById('repClientActionsMeta').textContent = cust.address || '';
   var callBtn = document.getElementById('repClientActionsCallBtn');
   if (cust.phone) { callBtn.href = 'tel:' + cust.phone; callBtn.style.display = 'flex'; }
@@ -3461,6 +3464,36 @@ async function findSystemCustomerByPhoneCloud(raw){
   return null;
 }
 
+// ==================== حظر العملاء (2026-11-27) ====================
+// السيستم بيكتب appMeta/blocked_<آخر 10 أرقام> = { level: 'order' (ممنوع يطلب) | 'full' (ممنوع يدخل خالص) }
+var BLOCK_MSG = 'حسابك موقوف حاليًا، برجاء التواصل مع الشركة';
+function blockKeyFor(phone){ var l = digitsOnly(phone).slice(-10); return l.length === 10 ? 'blocked_' + l : ''; }
+function fetchBlockLevel(phone){
+  var k = blockKeyFor(phone); if (!db || !k) return Promise.resolve('');
+  return db.collection('appMeta').doc(k).get().then(function(s){ return (s.exists && s.data().level) || ''; }).catch(function(){ return ''; });
+}
+function showBlockedScreen(){
+  showLoading(false);
+  var d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px;text-align:center;font-family:inherit;';
+  d.innerHTML = '<div style="font-size:54px;">🚫</div><div style="font-size:18px;font-weight:800;color:#7a1f2b;margin:12px 0 8px;">' + BLOCK_MSG + '</div>' +
+    '<button onclick="location.reload()" style="margin-top:18px;background:#7a1f2b;color:#fff;border:0;border-radius:12px;padding:10px 22px;font-family:inherit;font-weight:700;">رجوع</button>';
+  document.body.appendChild(d);
+}
+function forceLogoutBlocked(){
+  try { if (window.AlmoallemAndroid) AlmoallemAndroid.logout(); } catch (e) {}
+  localStorage.removeItem('app_customer_phone'); localStorage.removeItem('app_customer_profile'); localStorage.removeItem('app_guest_mode');
+  showBlockedScreen();
+}
+// بعد ما العميل يدخل: لو اتحظر حظر كامل بيتطلّع برا، ولو ممنوع يطلب بنعلّم عشان الإرسال يتمنع
+function applyCustomerBlock(){
+  if (repMode || isGuest || !customerPhone) return;
+  fetchBlockLevel(customerPhone).then(function(lv){
+    window._orderBlocked = !!lv;
+    if (lv === 'full') forceLogoutBlocked();
+  });
+}
+
 async function doLoginScreenSubmit(){
   var phoneRaw = document.getElementById('loginPhone').value.trim();
   var password = document.getElementById('loginPassword').value;
@@ -3489,6 +3522,7 @@ async function doLoginScreenSubmit(){
     // الرقم السري: بنقارن بالشكلين (أرقام إنجليزي، وزي ما اتكتب) عشان الحسابات القديمة متقفلش
     var okHash = (await hashPassword(toLatinDigits(password).trim())) === data.passwordHash || (await hashPassword(password)) === data.passwordHash || (await hashPassword(toArabicDigits(password))) === data.passwordHash;
     if (!okHash) { showLoading(false); showToast('الرقم السري غلط. لو نسيته دوس "نسيت الرقم السري"', 'error'); return; }
+    if ((await fetchBlockLevel(phone)) === 'full') { showLoading(false); showToast(BLOCK_MSG, 'error', 7000); return; }
     isGuest = false;
     customerPhone = phone;
     customerProfile = data.profile || {};
@@ -3546,6 +3580,7 @@ async function doRegisterAndLogin(){
 
   showLoading(true);
   try {
+    if ((await fetchBlockLevel(phone)) === 'full') { showLoading(false); showToast(BLOCK_MSG, 'error', 7000); return; }
     var existing = await findAppAccount(phone);
     if (existing) { showLoading(false); showToast('رقم الهاتف ده مسجل بالفعل، جرب تسجيل الدخول', 'error'); return; }
     var passwordHash = await hashPassword(password);
@@ -3619,6 +3654,7 @@ function startApp(){
   showLoading(true);
   // فتح فوري بآخر نسخة محفوظة (لو الجهاز اتفتح عليه الأبليكشن قبل كده)، لحد ما بيانات السحابة توصل
   loadStoreDataFromLocalCache();
+  try { applyCustomerBlock(); } catch (e) {}
   loadMyOrders();
   loadLoyaltyPoints();
   updateCartBadge();
@@ -4775,6 +4811,18 @@ function enforceDailyLimitsFresh(){
 }
 
 function sendOrderToServer(){
+  if (repMode && repTargetCustomer && repTargetCustomer.blocked && !window._repReplaying) { showToast('🚫 العميل ده محظور — مينفعش يتعمله طلب', 'error', 6000); return; }
+  if (!repMode && !isGuest && customerPhone && !window._blockChecked) {
+    // بنراجع الحظر من السحابة لحظة الإرسال (مش النسخة اللي على الموبايل)
+    showLoading(true);
+    fetchBlockLevel(customerPhone).then(function(lv){
+      showLoading(false);
+      if (lv) { window._orderBlocked = true; if (lv === 'full') { forceLogoutBlocked(); return; } showToast(BLOCK_MSG, 'error', 7000); return; }
+      window._blockChecked = true;
+      try { sendOrderToServer(); } finally { window._blockChecked = false; }
+    });
+    return;
+  }
   if (repMode && repTargetCustomer && !navigator.onLine && !window._repReplaying) { queueRepOrderOffline(); return; }
   // (2026-11-19) قبل الإرسال بنراجع الحد اليومي على طلبات العميل من السحابة مباشرة (مش النسخة اللي على الموبايل)
   if (!window._dailyLimitChecked) {
