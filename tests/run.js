@@ -19,7 +19,7 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
       else if (mode !== 'customer') { localStorage.setItem('app_rep_mode', '1'); localStorage.setItem('app_current_rep', JSON.stringify({ code: 'R1', name: 'مندوب', type: mode })); }
       window.__subs = [];
       const q = (name) => { const o = { where: () => o, orderBy: () => o, limit: () => o, doc: () => o, collection: (n) => q(n),
-        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => (name === 'appMeta' && window.__blockLevel) ? Promise.resolve({ exists: true, data: () => ({ level: window.__blockLevel }) }) : new Promise(() => {}), set: () => Promise.resolve(), update: () => Promise.resolve() }; return o; };
+        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => (name === 'appMeta' && (window.__blockLevel || window.__appMetaEmpty)) ? Promise.resolve({ exists: !!window.__blockLevel, data: () => ({ level: window.__blockLevel }) }) : new Promise(() => {}), set: () => Promise.resolve(), update: () => Promise.resolve() }; return o; };
       const fsdb = { collection: q, batch: () => ({ set() {}, commit: () => Promise.resolve() }), runTransaction: () => new Promise(() => {}) };
       const f = () => fsdb; f.FieldValue = { serverTimestamp: () => 0, increment: () => 0, arrayUnion: () => 0 };
       window.firebase = { initializeApp() {}, firestore: f, auth: () => ({ onAuthStateChanged(cb) { cb(null); return () => {}; }, currentUser: null, signOut: () => Promise.resolve() }), messaging: () => ({}) };
@@ -52,8 +52,13 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     assert(r.shown !== 'none', 'الزرار مش ظاهر'); assert(r.q === 'زيت بيت العزه لتر', 'الكلام ما اتكتبش: ' + r.q); assert(/بيت العز/.test(r.hits) && !/سكر/.test(r.hits), 'النتايج غلط: ' + r.hits.slice(0, 80));
     await ci.screenshot({ path: path.join(__dirname, 'voice.png') });
   });
+  await test('عميل عادي (مش محظور): تأكيد الطلب بيوصل للإرسال مرة واحدة من غير ما يلف', async () => {
+    const r = await ci.evaluate(() => new Promise(res => { window.__blockLevel = ''; window.__appMetaEmpty = true; let calls = 0; const orig = window.getCartLineItems; window.getCartLineItems = () => { calls++; return []; };
+      window._blockOkAt = 0; sendOrderToServer(); setTimeout(() => { window.getCartLineItems = orig; res({ calls }); }, 1500); }));
+    assert(r.calls === 1, 'الإرسال اتنده ' + r.calls + ' مرة (المفروض 1)');
+  });
   await test('عميل ممنوع يطلب: الطلب مبيتبعتش وبتظهر رسالة التواصل مع الشركة', async () => {
-    const r = await ci.evaluate(() => new Promise(res => { window.__blockLevel = 'order'; let sent = false; const orig = window.getCartLineItems; window.getCartLineItems = () => { sent = true; return []; };
+    const r = await ci.evaluate(() => new Promise(res => { window.__blockLevel = 'order'; window._blockOkAt = 0; let sent = false; const orig = window.getCartLineItems; window.getCartLineItems = () => { sent = true; return []; };
       sendOrderToServer(); setTimeout(() => { window.getCartLineItems = orig; res({ sent, flag: !!window._orderBlocked, toast: (document.querySelector('.toast, #toast, .app-toast') || {}).innerText || document.body.innerText.includes('برجاء التواصل مع الشركة') }); }, 500); }));
     assert(!r.sent && r.flag, JSON.stringify(r));
   });
