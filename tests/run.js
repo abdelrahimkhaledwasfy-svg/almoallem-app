@@ -57,6 +57,20 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
       window._blockOkAt = 0; sendOrderToServer(); setTimeout(() => { window.getCartLineItems = orig; res({ calls }); }, 1500); }));
     assert(r.calls === 1, 'الإرسال اتنده ' + r.calls + ' مرة (المفروض 1)');
   });
+  await test('طلب عميل عادي بيكمل لحد إنشاء الطلب مرة واحدة (من غير ما يقف على جاري التحميل)', async () => {
+    const r = await ci.evaluate(() => new Promise(res => {
+      window.__blockLevel = ''; window.__appMetaEmpty = true; window._blockOkAt = 0;
+      const keep = { gl: window.getCartLineItems, f: window.findOpenSameDayOrder, c: window.reserveStockForItems, s: window.sanitizeCart };
+      let created = 0;
+      window.sanitizeCart = () => false;
+      window.getCartLineItems = () => [{ product: { code: 'P1', name: 'زيت' }, unitLabel: 'كرتونة', entry: { qty: 1 }, unitPrice: 100, lineTotal: 100 }];
+      window.findOpenSameDayOrder = () => Promise.resolve(null);
+      window.reserveStockForItems = () => { created++; return new Promise(() => {}); };
+      sendOrderToServer();
+      setTimeout(() => { Object.assign(window, { getCartLineItems: keep.gl, findOpenSameDayOrder: keep.f, reserveStockForItems: keep.c, sanitizeCart: keep.s }); res({ created }); }, 1500);
+    }));
+    assert(r.created === 1, 'إنشاء الطلب اتنده ' + r.created + ' مرة');
+  });
   await test('عميل ممنوع يطلب: الطلب مبيتبعتش وبتظهر رسالة التواصل مع الشركة', async () => {
     const r = await ci.evaluate(() => new Promise(res => { window.__blockLevel = 'order'; window._blockOkAt = 0; let sent = false; const orig = window.getCartLineItems; window.getCartLineItems = () => { sent = true; return []; };
       sendOrderToServer(); setTimeout(() => { window.getCartLineItems = orig; res({ sent, flag: !!window._orderBlocked, toast: (document.querySelector('.toast, #toast, .app-toast') || {}).innerText || document.body.innerText.includes('برجاء التواصل مع الشركة') }); }, 500); }));
