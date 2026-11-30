@@ -100,6 +100,15 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     }));
     assert(v === 'احمد', 'البحث اتمسح: "' + v + '"');
   });
+  await test('مندوب البيع: البحث بيلاقي العميل بالمنطقة والعنوان كمان', async () => {
+    const r = await s.evaluate(() => {
+      allCustomers = [{ code: 'C1', name: 'احمد علي', shopName: 'بقالة الامل', neighborhood: 'السيل الجديد', address: 'شارع المدرسة', phone: '01011112222', salesmanCode: 'R1' },
+                      { code: 'C2', name: 'محمود', shopName: 'ماركت النور', neighborhood: 'الصداقة', address: 'جنب الجامع', phone: '01099990000', salesmanCode: 'R1' }];
+      const t = q => allCustomers.filter(c => repCustMatches(c, q)).map(c => c.code).join(',');
+      return { area: t('السيل'), addr: t('الجامع'), mix: t('بقاله سيل'), phone: t('2222'), none: t('اسوان') };
+    });
+    assert(r.area === 'C1' && r.addr === 'C2' && r.mix === 'C1' && r.phone === 'C1' && r.none === '', JSON.stringify(r));
+  });
   await test('مفيش زرار تحديث (التحديث بالسحب)', async () => { assert(await s.locator('[onclick="repManualRefresh()"]').count() === 0); });
   const cdp = await s.context().newCDPSession(s);
   async function drag(dist) {

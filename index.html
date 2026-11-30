@@ -548,7 +548,7 @@
       <div id="repFollowChips" class="rp-chips"></div>
       <div class="rep-field">
         <div class="rep-input-wrap">
-          <input type="text" id="repClientSearch" placeholder="اكتب اسم التاجر أو رقم الهاتف..." oninput="repSearchInput()">
+          <input type="text" id="repClientSearch" placeholder="الاسم، المحل، المنطقة، العنوان أو الرقم..." oninput="repSearchInput()">
           <i class="fas fa-magnifying-glass"></i>
         </div>
       </div>
@@ -981,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-30-1';
+  var APP_BUILD = '2026-11-30-2';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -2537,6 +2537,15 @@ function lastVisitFor(code){
   return _lvCache.map[String(code)];
 }
 var _repSearchT = null;
+// (2026-11-30) بحث العملاء عند المندوب: بالاسم، اسم المحل، المنطقة/الحي، العنوان، الكود أو رقم الموبايل —
+// وبيدور على كل كلمة لوحدها بأي ترتيب، ومش بيفرق بين ة/ه و ى/ي و أ/ا (مثلاً: "سيل بقالة" تلاقي بقالة في السيل)
+function repCustMatches(c, qRaw){
+  var qd = digitsOnly(qRaw);
+  if (qd.length >= 3 && qd.length === String(qRaw).replace(/\s/g, '').length && digitsOnly(c.phone).indexOf(qd) !== -1) return true;
+  var hay = searchNorm([c.name, c.shopName, c.neighborhood, c.area, c.address, c.city, c.code].join(' '));
+  var words = searchNorm(qRaw).split(' ').filter(Boolean);
+  return words.length > 0 && words.every(function(w){ return hay.indexOf(w) !== -1 || hay.indexOf(w.replace(/^ال/, '')) !== -1; });
+}
 function repSearchInput(){ clearTimeout(_repSearchT); _repSearchT = setTimeout(function(){ repClientLimit = 40; renderRepClientResults(); }, 200); }
 var repClientLimit = 40;
 function showMoreRepClients(){ repClientLimit += 40; renderRepClientResults(); }
@@ -2546,7 +2555,7 @@ function renderRepClientResults(){
   try { renderRepFollowChips(FL); } catch (e) {}
   if (repFollowMode && FL[repFollowMode]) {
     var qq = (document.getElementById('repClientSearch').value || '').trim();
-    renderRepFollowList(FL[repFollowMode].filter(function(x){ return !qq || [x.c.name, x.c.shopName, x.c.phone].join(' ').indexOf(qq) !== -1; }));
+    renderRepFollowList(FL[repFollowMode].filter(function(x){ return !qq || repCustMatches(x.c, qq); }));
     return;
   }
   var qRaw = (document.getElementById('repClientSearch').value || '').trim();
@@ -2556,12 +2565,7 @@ function renderRepClientResults(){
   var list = (currentRep && currentRep.type === 'sales')
     ? allCustomers.filter(function(c){ return String(c.salesmanCode || '') === String(currentRep.code); })
     : allCustomers;
-  if (q) {
-    list = list.filter(function(c){
-      return (c.name || '').toLowerCase().indexOf(q) !== -1 || (c.shopName || '').toLowerCase().indexOf(q) !== -1 ||
-        (qDigits.length >= 3 && digitsOnly(c.phone).indexOf(qDigits) !== -1) || String(c.code || '').toLowerCase().indexOf(q) !== -1;
-    });
-  }
+  if (q) list = list.filter(function(c){ return repCustMatches(c, qRaw); });
   // الترتيب: اللي ماتزارش خالص الأول، وبعدين اللي آخر زيارة ليه أقدم (عشان المندوب يعرف مين محتاج زيارة)
   var tsOf = {}; list.forEach(function(c){ var lv = lastVisitFor(c.code); tsOf[c.code] = lv ? new Date(lv.date).getTime() : 0; });
   list = list.slice().sort(function(a, b){ return (tsOf[a.code] - tsOf[b.code]) || String(a.name || '').localeCompare(String(b.name || ''), 'ar'); });
