@@ -981,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-30-2';
+  var APP_BUILD = '2026-11-30-3';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -4138,8 +4138,54 @@ function renderSearchResults(){
     results = inStockOnly(products.map(function(p){ var h = hay(p), n = 0; words.forEach(function(w){ if (w.length > 1 && (h.indexOf(w) !== -1 || h.indexOf(w.replace(/^ال/, '')) !== -1)) n++; }); return { p: p, n: n }; })
       .filter(function(x){ return x.n > 0; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 40).map(function(x){ return x.p; }));
   }
+  // (2026-11-30) الأصناف الخلصانة المطابقة بتظهر تحت بزرار "نبهني لما يرجع"
+  var oosHits = (!repMode && !isGuest) ? products.filter(function(p){ if (p.showInApp === false || isSellable(p)) return false; var h = hay(p); return words.every(function(w){ return h.indexOf(w) !== -1 || h.indexOf(w.replace(/^ال/, '')) !== -1; }); }).slice(0, 8) : [];
+  var oosHtml = oosHits.length ? '<div style="grid-column:1/-1;margin-top:10px;font-size:12.5px;font-weight:800;color:var(--muted);">خلصان دلوقتي — نبهك أول ما يرجع:</div>' +
+    oosHits.map(function(p){ return '<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,0.03);">' +
+      (p.imageUrl ? '<img src="' + p.imageUrl + '" style="width:42px;height:42px;object-fit:contain;border-radius:8px;opacity:.6;" alt="">' : '') +
+      '<div style="flex:1;font-size:12.5px;font-weight:700;color:#666;">' + p.name + '</div>' + restockBtnHtml(p.code, false) + '</div>'; }).join('') : '';
+  if (!results.length && oosHtml) { grid.innerHTML = oosHtml; return; }
+  if (results.length) { grid.innerHTML = results.map(function(p){return productCardHtml(p);}).join('') + oosHtml; return; }
   grid.innerHTML = results.length ? results.map(function(p){return productCardHtml(p);}).join('') : '<div class="empty-note" style="grid-column:1/-1;">مفيش نتائج مطابقة لـ "' + q + '"</div>';
 }
+
+// ==================== "نبهني لما يرجع" (2026-11-30) ====================
+// بيتسجل في customerCarts/seen_<الرقم> ← restock.{كود الصنف}، والسيرفر بيبعت "رجع تاني" أول ما الصنف يدخل المخزن
+function restockWanted(){ try { return JSON.parse(localStorage.getItem('app_restock_req') || '{}'); } catch (e) { return {}; } }
+function restockBtnHtml(code, big){
+  var on = !!restockWanted()[code];
+  var st = big ? 'width:100%;margin-top:10px;padding:12px;border-radius:14px;font-size:14px;' : 'padding:7px 10px;border-radius:10px;font-size:12px;white-space:nowrap;';
+  return on ? '<button disabled style="' + st + 'border:0;background:#E8F5E9;color:#2E7D32;font-weight:800;font-family:inherit;">✓ هنبهك أول ما يرجع</button>'
+    : '<button onclick="event.stopPropagation();requestRestock(\'' + String(code).replace(/'/g, '') + '\', this)" style="' + st + 'border:0;background:#7a1f2b;color:#fff;font-weight:800;font-family:inherit;">🔔 نبهني لما يرجع</button>';
+}
+function requestRestock(code, btn){
+  if (!db || isGuest || repMode || !customerPhone) { showToast('سجّل دخول الأول'); return; }
+  var w = restockWanted(); w[code] = Date.now(); localStorage.setItem('app_restock_req', JSON.stringify(w));
+  var upd = { phone: customerPhone, restockAt: Date.now(), name: (customerProfile && (customerProfile.shopName || customerProfile.customerName)) || '' };
+  upd['restock.' + code] = Date.now();
+  db.collection('customerCarts').doc('seen_' + customerPhone).update(upd).catch(function(){
+    var full = { phone: upd.phone, restockAt: upd.restockAt, name: upd.name, restock: {} }; full.restock[code] = Date.now();
+    return db.collection('customerCarts').doc('seen_' + customerPhone).set(full, { merge: true });
+  }).catch(function(e){ console.error('restock', e); });
+  showToast('تمام ✓ هيجيلك إشعار أول ما يرجع');
+  if (btn) { btn.outerHTML = restockBtnHtml(code, btn.style.width === '100%'); }
+}
+
+// ==================== لما العميل يدوس على إشعار (2026-11-30) ====================
+// أبليكشن أندرويد بيبعت بيانات الإشعار هنا: لو فيه صنف بيفتحه، ولو فيه طلب بيفتح الطلب
+window.amOpenPush = function(d){
+  try { if (typeof d === 'string') d = JSON.parse(d || '{}'); } catch (e) { d = {}; }
+  if (!d || repMode) return;
+  var go = function(){
+    if (d.productCode && typeof products !== 'undefined' && products.some(function(p){ return p.code === d.productCode; })) { openProductSheet(d.productCode); return true; }
+    if (d.orderId && typeof myOrders !== 'undefined' && myOrders.some(function(o){ return o.id === d.orderId; })) { openOrderDetail(d.orderId); return true; }
+    return false;
+  };
+  if (!go()) { var n = 0, t = setInterval(function(){ if (go() || ++n > 20) clearInterval(t); }, 500); }   // لحد ما الأصناف تحمل
+};
+function checkPendingPush(){ try { if (window.AlmoallemAndroid && AlmoallemAndroid.takePushData) { var d = AlmoallemAndroid.takePushData(); if (d) amOpenPush(d); } } catch (e) {} }
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) setTimeout(checkPendingPush, 300); });
+setTimeout(checkPendingPush, 2500);
 
 function toggleFavorite(code){
   var idx = favorites.indexOf(code);
@@ -4361,6 +4407,7 @@ function renderProductSheet(){
         '<button class="' + (psUnit !== 'secondary' ? 'on' : '') + '" ' + (closed ? 'disabled' : '') + ' onclick="psSetUnit(&#39;primary&#39;)">' + psEsc(p.unit) + (closed ? ' (خلصت)' : '') + '</button>' +
         '<button class="' + (psUnit === 'secondary' ? 'on' : '') + '" onclick="psSetUnit(&#39;secondary&#39;)">' + psEsc(sec.name) + '</button></div>' : '') +
       (!oos ? '<div class="ps-qty"><button onclick="psStep(-1)"><i class="fas fa-minus"></i></button><span>' + psQty + ' <small>' + psEsc(unitName) + '</small></span><button onclick="psStep(1)" ' + (psQty >= cap ? 'disabled' : '') + '><i class="fas fa-plus"></i></button></div>' : '') +
+      (oos && !guest && !repMode ? restockBtnHtml(p.code, true) : '') +
       (!oos ? '<button class="ps-add" onclick="psAddToCart()"><i class="fas fa-cart-plus"></i> ' + (guest ? 'سجّل دخول واطلب' : ((inCart ? 'حدّث السلة' : 'ضيف للسلة') + ' — ' + money(price * psQty) + ' ج.م')) + '</button>' : '') +
       (inCart && !guest ? '<button class="ps-remove" onclick="psRemove()">شيله من السلة (فيها ' + inCart.qty + ' ' + psEsc(inCart.unit === 'secondary' && sec ? sec.name : p.unit) + ')</button>' : '') +
       (desc ? '<div class="ps-sec-title">الوصف</div><div class="ps-desc">' + psEsc(desc).replace(/\n/g, '<br>') + '</div>' : '') +

@@ -19,7 +19,7 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
       else if (mode !== 'customer') { localStorage.setItem('app_rep_mode', '1'); localStorage.setItem('app_current_rep', JSON.stringify({ code: 'R1', name: 'مندوب', type: mode })); }
       window.__subs = [];
       const q = (name) => { const o = { where: () => o, orderBy: () => o, limit: () => o, doc: () => o, collection: (n) => q(n),
-        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => (name === 'appMeta' && (window.__blockLevel || window.__appMetaEmpty)) ? Promise.resolve({ exists: !!window.__blockLevel, data: () => ({ level: window.__blockLevel }) }) : new Promise(() => {}), set: () => Promise.resolve(), update: () => Promise.resolve() }; return o; };
+        onSnapshot(cb) { window.__subs.push(name); if (name === 'appMeta' && typeof cb === 'function' && window.__pushOff) setTimeout(() => cb({ exists: true, data: () => ({ items: [], pushOff: window.__pushOff }) }), 300); return () => {}; }, get: () => (name === 'appMeta' && (window.__blockLevel || window.__appMetaEmpty)) ? Promise.resolve({ exists: !!window.__blockLevel, data: () => ({ level: window.__blockLevel }) }) : new Promise(() => {}), set: (d) => { (window.__writes = window.__writes || []).push([name, 'set', JSON.stringify(d)]); return Promise.resolve(); }, update: (d) => { (window.__writes = window.__writes || []).push([name, 'update', JSON.stringify(d)]); return Promise.resolve(); } }; return o; };
       const fsdb = { collection: q, batch: () => ({ set() {}, commit: () => Promise.resolve() }), runTransaction: () => new Promise(() => {}) };
       const f = () => fsdb; f.FieldValue = { serverTimestamp: () => 0, increment: () => 0, arrayUnion: () => 0 };
       window.firebase = { initializeApp() {}, firestore: f, auth: () => ({ onAuthStateChanged(cb) { cb(null); return () => {}; }, currentUser: null, signOut: () => Promise.resolve() }), messaging: () => ({}) };
@@ -81,6 +81,25 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     const r = await ci.evaluate(() => ({ phone: localStorage.getItem('app_customer_phone'), screen: document.body.innerText.includes('حسابك موقوف حاليًا') }));
     assert(!r.phone && r.screen, JSON.stringify(r));
     await ci.evaluate(() => { window.__blockLevel = ''; });
+  });
+  await test('صنف خلصان: زرار "نبهني لما يرجع" بيظهر وبيسجل الطلب', async () => {
+    const r = await ci.evaluate(() => new Promise(res => {
+      products = [{ code: 'Z1', name: 'جبنة دومتي خلصانة', price: 50, unit: 'كرتونة', showInApp: true }];
+      window.isSellable = p => p.code !== 'Z1';
+      openProductSheet('Z1');
+      setTimeout(() => {
+        const btn = [...document.querySelectorAll('button')].find(b => /نبهني لما يرجع/.test(b.textContent));
+        if (!btn) return res({ btn: false });
+        window.__writes = []; btn.click();
+        setTimeout(() => res({ btn: true, w: (window.__writes || []).filter(x => x[0] === 'customerCarts').map(x => x[2]).join(' '), after: document.body.innerText.includes('هنبهك أول ما يرجع') }), 300);
+      }, 400);
+    }));
+    assert(r.btn && /restock\.Z1/.test(r.w) && r.after, JSON.stringify(r));
+    try { await ci.evaluate(() => { try { closeProductSheet(); } catch (e) {} }); } catch (e) {}
+  });
+  await test('الدوس على إشعار فيه صنف بيفتح الصنف', async () => {
+    const r = await ci.evaluate(() => new Promise(res => { window.isSellable = () => true; products = [{ code: 'P9', name: 'زيت عرض', price: 70, unit: 'كرتونة', showInApp: true }]; amOpenPush({ productCode: 'P9' }); setTimeout(() => res(document.body.innerText.includes('زيت عرض')), 400); }));
+    assert(r, 'الصنف ما اتفتحش');
   });
   await test('أبليكيشن العميل (داخل) بيفتح من غير أخطاء', async () => { assert(!ci.__errs.length, ci.__errs.join(' | ')); });
   const c = await open('customer');
