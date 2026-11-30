@@ -91,6 +91,15 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
     const l = await subs(s); ['customerVisitRecords', 'customerOrders', 'meta', 'customerRecords'].forEach(n => assert(l.includes(n), 'ناقص: ' + n + ' — اللي اتحمل: ' + l));
   });
   await test('مندوب البيع: بيفتح من غير أخطاء', async () => { assert(!s.__errs.length, s.__errs.join(' | ')); });
+  await test('مندوب البيع: البحث بيفضل مكتوب لما البيانات توصل وتحدّث الشاشة', async () => {
+    const v = await s.evaluate(() => new Promise(res => {
+      try { setRepPage('customers'); } catch (e) {}
+      const i = document.getElementById('repClientSearch'); i.focus(); i.value = 'احمد'; i.dispatchEvent(new Event('input'));
+      i.blur();   // حتى لو الكيبورد اتقفل
+      refreshRepScreensIfNeeded(); setTimeout(() => res(document.getElementById('repClientSearch').value), 600);
+    }));
+    assert(v === 'احمد', 'البحث اتمسح: "' + v + '"');
+  });
   await test('مفيش زرار تحديث (التحديث بالسحب)', async () => { assert(await s.locator('[onclick="repManualRefresh()"]').count() === 0); });
   const cdp = await s.context().newCDPSession(s);
   async function drag(dist) {

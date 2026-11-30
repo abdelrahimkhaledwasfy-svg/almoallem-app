@@ -981,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-28-1';
+  var APP_BUILD = '2026-11-30-1';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -1803,7 +1803,7 @@ function refreshRepScreensIfNeeded(){
     try {
       var el = document.getElementById(currentRep.type === 'delivery' ? 'deliveryHomeScreen' : 'repHomeScreen');
       if (!el || !el.classList.contains('active')) return;
-      if (currentRep.type === 'delivery') renderDeliveryHome(); else renderRepHome();
+      if (currentRep.type === 'delivery') renderDeliveryHome(); else renderRepHome(true);
     } catch (e) { console.error('rep refresh', e); }
   }, 250);
 }
@@ -1908,14 +1908,16 @@ function timeAgoAr(ts){
   return 'من ' + Math.floor(hrs / 24) + ' يوم';
 }
 
-function renderRepHome(){
+function renderRepHome(keepSearch){
   document.getElementById('repWelcomeName').textContent = currentRep ? currentRep.name : '-';
-  document.getElementById('repClientSearch').value = '';
+  // (2026-11-30) التحديث التلقائي (لما البيانات توصل) كان بيمسح خانة البحث وانت بتكتب — فكانت "مبتكتبش" أول ما الأبليكشن يفتح
+  var _sb = document.getElementById('repClientSearch');
+  if (!keepSearch && document.activeElement !== _sb) _sb.value = '';
   renderRepProgress();
   renderRepOrdersList();
   var mine = repVisits.filter(function(v){ return currentRep && v.repUsername === currentRep.code && !v.kind && !v.auto; });
   var todayVisits = mine.filter(function(v){ return inCurrentSalesDay(v.date); });   // يوم البيع (9 الصبح لـ 9 الصبح)
-  repClientLimit = 40;
+  if (!keepSearch) repClientLimit = 40;
   document.getElementById('repStatVisits').textContent = todayVisits.length;
   document.getElementById('repStatSuccess').textContent = todayVisits.filter(function(v){ return v.status === 'ناجحة'; }).length;
   document.getElementById('repStatLast').textContent = mine.length ? timeAgoAr(mine[0].date) : '-';
