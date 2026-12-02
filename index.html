@@ -981,7 +981,7 @@
 <script>
   // ==================== الأبليكشن بيتأكد إنه شغال بآخر نسخة ====================
   // لو الموبايل فاتح نسخة قديمة محفوظة، بنمسح المحفوظ ونفتح الجديدة مرة واحدة لوحدنا.
-  var APP_BUILD = '2026-11-30-3';
+  var APP_BUILD = '2026-12-03-1';
   (function(){
     function check(){
       if (!navigator.onLine || sessionStorage.getItem('app_update_reloaded') === APP_BUILD) return;
@@ -5155,17 +5155,48 @@ function removeOrderItem(orderId, productCode, unit){
   }).catch(function(){ o.items = before; });
 }
 
+// (2026-12-03) سجل تعديل/إلغاء العميل على الطلب — السيستم بيطلع تنبيه للمدير والمندوب.
+// بيتكتب في خطوة لوحدها بعد الحفظ، فلو فشل لأي سبب التعديل/الإلغاء نفسه مايتأثرش.
+function custChgBy(){ return (repMode && currentRep) ? { t: 'rep', code: currentRep.code, name: currentRep.name || '' } : { t: 'customer' }; }
+function orderItemsDiff(oldItems, newItems){
+  var k = function(i){ return i.productCode + '|' + (i.unit || ''); }, m = {};
+  (oldItems || []).forEach(function(i){ var x = m[k(i)] = m[k(i)] || { c: i.productCode, n: i.productName || i.productCode, u: i.unit || '', f: 0, t: 0 }; x.f += Number(i.qty) || 0; });
+  (newItems || []).forEach(function(i){ var x = m[k(i)] = m[k(i)] || { c: i.productCode, n: i.productName || i.productCode, u: i.unit || '', f: 0, t: 0 }; x.t += Number(i.qty) || 0; });
+  return Object.keys(m).map(function(key){ return m[key]; }).filter(function(x){ return Math.abs(x.f - x.t) > 1e-9; });
+}
+function logCustOrderEdit(orderId, oldItems, newItems){
+  try {
+    var ch = orderItemsDiff(oldItems, newItems); if (!ch.length || !db) return;
+    var ref = db.collection('customerOrders').doc(orderId), now = Date.now(), by = custChgBy();
+    db.runTransaction(function(t){
+      return t.get(ref).then(function(snap){
+        if (!snap.exists) return;
+        var edits = (snap.data().custEdits || []).slice(), last = edits[edits.length - 1];
+        // تعديلات ورا بعض في خلال 5 دقايق بتتجمع في تعديل واحد (من = أول قيمة، لـ = آخر قيمة)
+        if (last && last.by && last.by.t === by.t && now - (last.up || last.at) < 5 * 60000) {
+          ch.forEach(function(x){ var e = (last.ch || []).find(function(y){ return y.c === x.c && y.u === x.u; }); if (e) e.t = x.t; else last.ch.push(x); });
+          last.ch = last.ch.filter(function(y){ return Math.abs(y.f - y.t) > 1e-9; }); last.up = now;
+          if (!last.ch.length) edits.pop();
+        } else edits.push({ at: now, up: now, by: by, ch: ch });
+        t.update(ref, { custEdits: edits.slice(-20), custEditAt: now });
+      });
+    }).catch(function(e){ console.warn('edit log skipped:', e && e.message); });
+  } catch (e) {}
+}
 function saveOrderItemsUpdate(o){
   if (!db) { showToast('لا يوجد اتصال بالإنترنت', 'error'); return; }
+  var _oldItems = null;
   var subtotal = o.items.reduce(function(s, it){ return s + it.total; }, 0);
   var discount = o.discountFromPoints || 0;
   var ref = db.collection('customerOrders').doc(o.id);
   return db.runTransaction(function(t){
     return t.get(ref).then(function(snap){
       if (!snap.exists || snap.data().status !== 'pending') throw new Error('ORDER_MOVED');
+      _oldItems = snap.data().items || [];
       t.update(ref, { items: o.items, subtotal: subtotal, total: subtotal - discount });
     });
   }).then(function(){
+    logCustOrderEdit(o.id, _oldItems, o.items);
     openOrderDetail(o.id);
   }).catch(function(err){
     console.error('Order item update failed:', err);
@@ -5190,6 +5221,7 @@ function cancelMyOrder(orderId){
       t.update(ref, { status: 'rejected', rejectionReason: 'ألغاه العميل' });
     });
   }).then(function(){
+    try { ref.update({ custCancelAt: Date.now(), custCancelBy: custChgBy() }).catch(function(e){ console.warn('cancel log skipped:', e && e.message); }); } catch (e) {}
     return reserved ? returnStockForItems(itemsNow) : null;
   }).then(function(){
     showLoading(false);

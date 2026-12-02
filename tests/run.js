@@ -143,6 +143,11 @@ function assert(c, msg) { if (!c) throw new Error(msg || 'assert'); }
   await test('مندوب التسليم: لما يفتح وهو داخل أصلاً، الطلبيات والتحصيل بيتحملوا', async () => {
     const l = await subs(d); ['customerOrders', 'deliveryCollectionRecords', 'meta'].forEach(n => assert(l.includes(n), 'ناقص: ' + n + ' — اللي اتحمل: ' + l));
   });
+  await test('تعديل العميل لطلبه: الفرق بيتحسب صح (قبل/بعد)', async () => {
+    const r = await d.evaluate(() => orderItemsDiff([{ productCode: 'S', productName: 'سكر', unit: 'شوال', qty: 15 }, { productCode: 'R', productName: 'رز', unit: '', qty: 2 }], [{ productCode: 'S', productName: 'سكر', unit: 'شوال', qty: 5 }, { productCode: 'R', productName: 'رز', unit: '', qty: 2 }, { productCode: 'Z', productName: 'زيت', unit: '', qty: 1 }]));
+    assert(r.length === 2, JSON.stringify(r)); const s1 = r.find(x => x.c === 'S'), z = r.find(x => x.c === 'Z');
+    assert(s1.f === 15 && s1.t === 5 && z.f === 0 && z.t === 1, JSON.stringify(r));
+  });
   await test('مندوب التسليم: بيفتح من غير أخطاء', async () => { assert(!d.__errs.length, d.__errs.join(' | ')); });
   await browser.close();
 
